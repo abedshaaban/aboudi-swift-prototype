@@ -2,7 +2,10 @@
 
 Aboudi is a native macOS AI assistant built with SwiftUI and AppKit.
 
-The first milestone is intentionally small: a menu-bar application with a custom floating panel and a clean foundation for adding agent, audio, networking, and computer-access capabilities later.
+The app currently provides a menu-bar transcription interface backed by the
+local TTS gateway. It captures microphone audio as 16 kHz mono PCM, streams it
+to the gateway, shows provisional text while you speak, and stores finalized
+transcripts as selectable message bubbles.
 
 ## Requirements
 
@@ -24,6 +27,26 @@ The first milestone is intentionally small: a menu-bar application with a custom
 The app is menu-bar-only, so it intentionally does not appear in the Dock.
 
 If Xcode asks for a development team, open the Aboudi target's **Signing & Capabilities** tab and select your Apple developer account. A free personal team is sufficient for local development.
+
+## Local transcription
+
+Aboudi connects to:
+
+```text
+ws://127.0.0.1:47829/ws/stt
+```
+
+Start the local gateway before selecting **Start Transcribing**:
+
+```sh
+cd /Users/abedshaaban/Documents/background-apps/local-tts-gateway
+source .venv/bin/activate
+python -m uvicorn app.main:app --host 127.0.0.1 --port 47829 --reload
+```
+
+The first transcription attempt asks for microphone permission. If the gateway
+is unavailable or no STT engine can run, the panel shows the error and returns
+to its ready state.
 
 ## Build and test from the terminal
 

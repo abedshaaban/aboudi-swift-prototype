@@ -9,7 +9,7 @@ private final class AboudiPanel: NSPanel {
 
 @MainActor
 final class MenuBarPanelController: NSObject {
-    private let panelSize = NSSize(width: 372, height: 430)
+    private let panelSize = NSSize(width: 400, height: 560)
     private let assistantViewModel: AssistantViewModel
 
     private var statusItem: NSStatusItem?
@@ -46,7 +46,9 @@ final class MenuBarPanelController: NSObject {
     @objc
     private func togglePanel() {
         if panel?.isVisible == true {
-            hidePanel()
+            if !assistantViewModel.isTranscribing {
+                hidePanel()
+            }
         } else {
             showPanel()
         }
@@ -128,6 +130,7 @@ final class MenuBarPanelController: NSObject {
             guard
                 let self,
                 let panel = self.panel,
+                !self.assistantViewModel.isTranscribing,
                 !panel.frame.contains(NSEvent.mouseLocation)
             else {
                 return

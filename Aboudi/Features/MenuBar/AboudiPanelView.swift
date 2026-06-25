@@ -15,9 +15,10 @@ struct AboudiPanelView: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
+            transcriptionControl
             composer
         }
-        .frame(width: 372, height: 430)
+        .frame(width: 400, height: 560)
         .background(
             RoundedRectangle(
                 cornerRadius: AboudiTheme.Radius.panel,
@@ -81,60 +82,219 @@ struct AboudiPanelView: View {
                     )
             }
             .buttonStyle(.plain)
-            .help("Close")
+            .disabled(assistantViewModel.isTranscribing)
+            .help(
+                assistantViewModel.isTranscribing
+                    ? "Stop transcribing before closing"
+                    : "Close"
+            )
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
     }
 
     private var content: some View {
+        Group {
+            if assistantViewModel.messages.isEmpty
+                && assistantViewModel.liveTranscript.isEmpty {
+                emptyState
+            } else {
+                transcriptList
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let transcriptionError = assistantViewModel.transcriptionError {
+                errorBanner(transcriptionError)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+            }
+        }
+    }
+
+    private var emptyState: some View {
         VStack(spacing: 18) {
             Spacer()
 
             ZStack {
                 Circle()
                     .fill(AboudiTheme.ColorToken.accent.opacity(0.10))
-                    .frame(width: 92, height: 92)
+                    .frame(width: 86, height: 86)
 
                 Circle()
                     .stroke(
                         AboudiTheme.ColorToken.accent.opacity(0.22),
                         lineWidth: 1
                     )
-                    .frame(width: 68, height: 68)
+                    .frame(width: 64, height: 64)
 
-                Image(systemName: "sparkles")
-                    .font(.system(size: 25, weight: .medium))
+                Image(systemName: "waveform")
+                    .font(.system(size: 24, weight: .medium))
                     .foregroundStyle(AboudiTheme.ColorToken.accent)
             }
 
             VStack(spacing: 7) {
-                Text("What can I help with?")
+                Text("Turn speech into text")
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(AboudiTheme.ColorToken.primaryText)
 
-                Text(contentDescription)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(AboudiTheme.ColorToken.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(3)
-                    .frame(maxWidth: 270)
+                Text(
+                    "Start transcribing, then speak naturally. "
+                        + "Your words will appear here as messages."
+                )
+                .font(.system(size: 12.5))
+                .foregroundStyle(AboudiTheme.ColorToken.secondaryText)
+                .multilineTextAlignment(.center)
+                .lineSpacing(3)
+                .frame(maxWidth: 285)
             }
 
             Spacer()
-
-            Text("Native macOS interface · Capabilities coming next")
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(AboudiTheme.ColorToken.tertiaryText)
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 18)
     }
 
+    private var transcriptList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .trailing, spacing: 10) {
+                    ForEach(assistantViewModel.messages) { message in
+                        messageBubble(message)
+                            .id(message.id)
+                    }
+
+                    if !assistantViewModel.liveTranscript.isEmpty {
+                        liveTranscriptBubble
+                            .id("live-transcript")
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 14)
+                .padding(.bottom, 58)
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: assistantViewModel.messages.count) {
+                scrollToLatest(using: proxy)
+            }
+            .onChange(of: assistantViewModel.liveTranscript) {
+                scrollToLatest(using: proxy)
+            }
+        }
+    }
+
+    private func messageBubble(_ message: ConversationMessage) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Image(
+                    systemName: message.source == .microphone
+                        ? "mic.fill"
+                        : "keyboard"
+                )
+                Text(message.source == .microphone ? "Transcribed" : "Typed")
+            }
+            .font(.system(size: 9.5, weight: .semibold))
+            .foregroundStyle(Color.white.opacity(0.52))
+
+            Text(message.text)
+                .font(.system(size: 13))
+                .foregroundStyle(AboudiTheme.ColorToken.primaryText)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 318, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(AboudiTheme.ColorToken.accent.opacity(0.18))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(
+                            AboudiTheme.ColorToken.accent.opacity(0.24),
+                            lineWidth: 1
+                        )
+                )
+        )
+    }
+
+    private var liveTranscriptBubble: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(Color.red)
+                    .frame(width: 6, height: 6)
+
+                Text("Listening")
+            }
+            .font(.system(size: 9.5, weight: .semibold))
+            .foregroundStyle(Color.white.opacity(0.58))
+
+            Text(assistantViewModel.liveTranscript)
+                .font(.system(size: 13))
+                .foregroundStyle(AboudiTheme.ColorToken.primaryText.opacity(0.82))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 318, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.white.opacity(0.055))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                )
+        )
+    }
+
+    private var transcriptionControl: some View {
+        Button(action: assistantViewModel.toggleTranscription) {
+            HStack(spacing: 8) {
+                if assistantViewModel.isConnecting
+                    || assistantViewModel.isStoppingTranscription {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.white)
+                } else {
+                    Image(
+                        systemName: assistantViewModel.isTranscribing
+                            ? "stop.fill"
+                            : "mic.fill"
+                    )
+                    .font(.system(size: 11, weight: .bold))
+                }
+
+                Text(transcriptionButtonLabel)
+                    .font(.system(size: 12.5, weight: .semibold))
+            }
+            .foregroundStyle(Color.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
+            .background(
+                RoundedRectangle(
+                    cornerRadius: AboudiTheme.Radius.control,
+                    style: .continuous
+                )
+                .fill(
+                    assistantViewModel.isTranscribing
+                        ? Color.red.opacity(0.82)
+                        : AboudiTheme.ColorToken.accent
+                )
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(
+            assistantViewModel.isConnecting
+                || assistantViewModel.isStoppingTranscription
+        )
+        .padding(.horizontal, 14)
+        .padding(.bottom, 10)
+    }
+
     private var composer: some View {
         HStack(spacing: 10) {
             TextField(
-                "Ask Aboudi anything",
+                "Type a note or message",
                 text: $assistantViewModel.draft
             )
             .textFieldStyle(.plain)
@@ -184,15 +344,59 @@ struct AboudiPanelView: View {
         .padding(.bottom, 14)
     }
 
-    private var contentDescription: String {
-        if let latestRequest = assistantViewModel.latestRequest {
-            return "Captured locally: “\(latestRequest)”\nThe agent connection will be added in a later step."
-        }
+    private func errorBanner(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
 
-        return "The application shell is ready. We can shape the interface before connecting voice, models, or computer access."
+            Text(message)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(AboudiTheme.ColorToken.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Color.black.opacity(0.84))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .stroke(Color.orange.opacity(0.35), lineWidth: 1)
+                )
+        )
+    }
+
+    private func scrollToLatest(using proxy: ScrollViewProxy) {
+        withAnimation(.easeOut(duration: 0.18)) {
+            if !assistantViewModel.liveTranscript.isEmpty {
+                proxy.scrollTo("live-transcript", anchor: .bottom)
+            } else if let lastMessage = assistantViewModel.messages.last {
+                proxy.scrollTo(lastMessage.id, anchor: .bottom)
+            }
+        }
+    }
+
+    private var transcriptionButtonLabel: String {
+        if assistantViewModel.isConnecting {
+            return "Connecting to local gateway…"
+        }
+        if assistantViewModel.isStoppingTranscription {
+            return "Finishing transcription…"
+        }
+        return assistantViewModel.isTranscribing
+            ? "Stop Transcribing"
+            : "Start Transcribing"
     }
 
     private var phaseLabel: String {
+        if assistantViewModel.isConnecting {
+            return "Connecting"
+        }
+        if assistantViewModel.isStoppingTranscription {
+            return "Finishing"
+        }
+
         switch assistantViewModel.phase {
         case .ready:
             return "Ready"
@@ -218,4 +422,3 @@ struct AboudiPanelView: View {
         }
     }
 }
-
