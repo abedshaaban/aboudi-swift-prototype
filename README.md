@@ -90,9 +90,26 @@ Aboudi/
   Core/                Domain types with no UI or vendor dependencies
   DesignSystem/        Shared visual tokens
   Features/            User-facing features and presentation state
+  Infrastructure/      Microphone, gateway transport, and local storage
   Resources/           App metadata and entitlements
 AboudiTests/             Unit tests
 ```
+
+Transcription is split across three focused components:
+
+- `MicrophonePCMStream` requests permission and produces 16 kHz PCM frames.
+- `LocalGatewaySTTClient` owns the local WebSocket protocol.
+- `TranscriptionSessionCoordinator` connects audio to the gateway and exposes
+  provider-independent transcription events.
+
+Finalized transcripts and typed notes are stored at:
+
+```text
+~/Library/Application Support/Aboudi/conversation.json
+```
+
+Right-click the menu-bar icon to open or quit Aboudi. A second launch focuses
+the existing instance instead of creating another menu-bar process.
 
 ## Planned integration boundaries
 

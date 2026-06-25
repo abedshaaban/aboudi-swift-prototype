@@ -11,13 +11,18 @@ private final class AboudiPanel: NSPanel {
 final class MenuBarPanelController: NSObject {
     private let panelSize = NSSize(width: 400, height: 560)
     private let assistantViewModel: AssistantViewModel
+    private let quitApplication: () -> Void
 
     private var statusItem: NSStatusItem?
     private var panel: NSPanel?
     private var outsideClickMonitor: Any?
 
-    init(assistantViewModel: AssistantViewModel) {
+    init(
+        assistantViewModel: AssistantViewModel,
+        quitApplication: @escaping () -> Void
+    ) {
         self.assistantViewModel = assistantViewModel
+        self.quitApplication = quitApplication
         super.init()
         configureStatusItem()
     }
@@ -45,6 +50,11 @@ final class MenuBarPanelController: NSObject {
 
     @objc
     private func togglePanel() {
+        if NSApplication.shared.currentEvent?.type == .rightMouseUp {
+            showStatusMenu()
+            return
+        }
+
         if panel?.isVisible == true {
             if !assistantViewModel.isTranscribing {
                 hidePanel()
@@ -54,7 +64,7 @@ final class MenuBarPanelController: NSObject {
         }
     }
 
-    private func showPanel() {
+    func showPanel() {
         if panel == nil {
             panel = makePanel()
         }
@@ -68,6 +78,46 @@ final class MenuBarPanelController: NSObject {
     private func hidePanel() {
         panel?.orderOut(nil)
         removeOutsideClickMonitor()
+    }
+
+    private func showStatusMenu() {
+        guard let button = statusItem?.button else {
+            return
+        }
+
+        let menu = NSMenu()
+        let openItem = NSMenuItem(
+            title: "Open Aboudi",
+            action: #selector(openFromStatusMenu),
+            keyEquivalent: ""
+        )
+        openItem.target = self
+        menu.addItem(openItem)
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(
+            title: "Quit Aboudi",
+            action: #selector(quitFromStatusMenu),
+            keyEquivalent: "q"
+        )
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        menu.popUp(
+            positioning: nil,
+            at: NSPoint(x: 0, y: button.bounds.minY),
+            in: button
+        )
+    }
+
+    @objc
+    private func openFromStatusMenu() {
+        showPanel()
+    }
+
+    @objc
+    private func quitFromStatusMenu() {
+        quitApplication()
     }
 
     private func makePanel() -> NSPanel {

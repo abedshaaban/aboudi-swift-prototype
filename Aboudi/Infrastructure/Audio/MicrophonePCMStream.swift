@@ -2,15 +2,34 @@
 import Foundation
 
 @MainActor
-final class MicrophonePCMStream {
-    static let sampleRate = 16_000.0
+final class MicrophonePCMStream: MicrophoneAudioSource {
+    static let outputSampleRate = 16_000.0
 
     private let audioEngine = AVAudioEngine()
     private var audioProcessor: MicrophoneAudioProcessor?
     private var isTapInstalled = false
 
-    func start() throws -> AsyncStream<Data> {
-        stop()
+    var sampleRate: Int {
+        Int(Self.outputSampleRate)
+    }
+
+    func requestAccess() async throws {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            return
+        case .notDetermined:
+            guard await AVCaptureDevice.requestAccess(for: .audio) else {
+                throw MicrophoneError.permissionDenied
+            }
+        case .denied, .restricted:
+            throw MicrophoneError.permissionDenied
+        @unknown default:
+            throw MicrophoneError.permissionDenied
+        }
+    }
+
+    func startAudioStream() throws -> AsyncStream<Data> {
+        stopAudioStream()
 
         let inputNode = audioEngine.inputNode
         let inputFormat = inputNode.outputFormat(forBus: 0)
@@ -20,7 +39,7 @@ final class MicrophonePCMStream {
 
         guard let outputFormat = AVAudioFormat(
             commonFormat: .pcmFormatInt16,
-            sampleRate: Self.sampleRate,
+            sampleRate: Self.outputSampleRate,
             channels: 1,
             interleaved: true
         ) else {
@@ -60,7 +79,7 @@ final class MicrophonePCMStream {
         return stream
     }
 
-    func stop() {
+    func stopAudioStream() {
         if audioEngine.isRunning {
             audioEngine.stop()
         }
@@ -173,11 +192,14 @@ private nonisolated final class AudioInputProvider: @unchecked Sendable {
 }
 
 enum MicrophoneError: LocalizedError {
+    case permissionDenied
     case unavailable
     case formatConversionFailed
 
     var errorDescription: String? {
         switch self {
+        case .permissionDenied:
+            return "Microphone access is required. Enable Aboudi in System Settings → Privacy & Security → Microphone."
         case .unavailable:
             return "No microphone input is available."
         case .formatConversionFailed:

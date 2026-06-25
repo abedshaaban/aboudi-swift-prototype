@@ -4,8 +4,10 @@ import XCTest
 final class AssistantViewModelTests: XCTestCase {
     func testSubmittingDraftStoresTrimmedRequestAndClearsComposer() async {
         await MainActor.run {
+            let store = FakeConversationStore()
             let viewModel = AssistantViewModel(
-                transcriber: FakeSpeechTranscriber()
+                transcriber: FakeSpeechTranscriber(),
+                conversationStore: store
             )
             viewModel.draft = "  Open my project  "
 
@@ -15,13 +17,18 @@ final class AssistantViewModelTests: XCTestCase {
             XCTAssertEqual(viewModel.draft, "")
             XCTAssertEqual(viewModel.messages.map(\.text), ["Open my project"])
             XCTAssertEqual(viewModel.messages.first?.source, .typed)
+            XCTAssertEqual(
+                store.savedMessages.last?.map(\.text),
+                ["Open my project"]
+            )
         }
     }
 
     func testWhitespaceOnlyDraftCannotBeSubmitted() async {
         await MainActor.run {
             let viewModel = AssistantViewModel(
-                transcriber: FakeSpeechTranscriber()
+                transcriber: FakeSpeechTranscriber(),
+                conversationStore: FakeConversationStore()
             )
             viewModel.draft = "   "
 
@@ -35,7 +42,11 @@ final class AssistantViewModelTests: XCTestCase {
     @MainActor
     func testPartialAndFinalTranscriptsUpdateConversation() async throws {
         let transcriber = FakeSpeechTranscriber()
-        let viewModel = AssistantViewModel(transcriber: transcriber)
+        let store = FakeConversationStore()
+        let viewModel = AssistantViewModel(
+            transcriber: transcriber,
+            conversationStore: store
+        )
 
         viewModel.startTranscribing()
         try await waitUntil { transcriber.startCallCount == 1 }
@@ -53,6 +64,10 @@ final class AssistantViewModelTests: XCTestCase {
 
         XCTAssertEqual(viewModel.messages.first?.text, "Hello from Aboudi.")
         XCTAssertEqual(viewModel.messages.first?.source, .microphone)
+        XCTAssertEqual(
+            store.savedMessages.last?.map(\.text),
+            ["Hello from Aboudi."]
+        )
         XCTAssertEqual(viewModel.liveTranscript, "")
         XCTAssertEqual(viewModel.phase, .listening)
 
@@ -64,7 +79,10 @@ final class AssistantViewModelTests: XCTestCase {
     @MainActor
     func testStoppingWaitsForFinalTranscript() async throws {
         let transcriber = FakeSpeechTranscriber()
-        let viewModel = AssistantViewModel(transcriber: transcriber)
+        let viewModel = AssistantViewModel(
+            transcriber: transcriber,
+            conversationStore: FakeConversationStore()
+        )
 
         viewModel.startTranscribing()
         try await waitUntil { transcriber.startCallCount == 1 }
@@ -92,7 +110,10 @@ final class AssistantViewModelTests: XCTestCase {
         let transcriber = FakeSpeechTranscriber(
             startError: LocalGatewayError.gatewayUnavailable
         )
-        let viewModel = AssistantViewModel(transcriber: transcriber)
+        let viewModel = AssistantViewModel(
+            transcriber: transcriber,
+            conversationStore: FakeConversationStore()
+        )
 
         viewModel.startTranscribing()
         try await waitUntil { !viewModel.isTranscribing }
@@ -103,6 +124,43 @@ final class AssistantViewModelTests: XCTestCase {
         )
         XCTAssertEqual(viewModel.phase, .ready)
         XCTAssertFalse(viewModel.isConnecting)
+    }
+
+    func testRestoresPersistedMessagesOnInitialization() async {
+        await MainActor.run {
+            let savedMessage = ConversationMessage(
+                text: "Previously transcribed",
+                source: .microphone
+            )
+            let viewModel = AssistantViewModel(
+                transcriber: FakeSpeechTranscriber(),
+                conversationStore: FakeConversationStore(
+                    initialMessages: [savedMessage]
+                )
+            )
+
+            XCTAssertEqual(viewModel.messages, [savedMessage])
+            XCTAssertEqual(viewModel.latestRequest, "Previously transcribed")
+        }
+    }
+
+    @MainActor
+    func testShutdownCancelsActiveTranscription() async throws {
+        let transcriber = FakeSpeechTranscriber()
+        let viewModel = AssistantViewModel(
+            transcriber: transcriber,
+            conversationStore: FakeConversationStore()
+        )
+
+        viewModel.startTranscribing()
+        try await waitUntil { transcriber.startCallCount == 1 }
+        transcriber.send(.ready)
+
+        viewModel.shutdown()
+
+        XCTAssertEqual(transcriber.cancelCallCount, 1)
+        XCTAssertFalse(viewModel.isTranscribing)
+        XCTAssertEqual(viewModel.phase, .ready)
     }
 
     @MainActor
@@ -131,6 +189,7 @@ private final class FakeSpeechTranscriber: SpeechTranscribing {
 
     private(set) var startCallCount = 0
     private(set) var stopCallCount = 0
+    private(set) var cancelCallCount = 0
 
     init(startError: Error? = nil) {
         self.startError = startError
@@ -152,6 +211,11 @@ private final class FakeSpeechTranscriber: SpeechTranscribing {
         stopCallCount += 1
     }
 
+    func cancelTranscribing() {
+        cancelCallCount += 1
+        finish(throwing: CancellationError())
+    }
+
     func send(_ event: TranscriptionEvent) {
         continuation?.yield(event)
     }
@@ -163,5 +227,23 @@ private final class FakeSpeechTranscriber: SpeechTranscribing {
             continuation?.finish()
         }
         continuation = nil
+    }
+}
+
+@MainActor
+private final class FakeConversationStore: ConversationStoring {
+    private let initialMessages: [ConversationMessage]
+    private(set) var savedMessages: [[ConversationMessage]] = []
+
+    init(initialMessages: [ConversationMessage] = []) {
+        self.initialMessages = initialMessages
+    }
+
+    func loadMessages() throws -> [ConversationMessage] {
+        initialMessages
+    }
+
+    func saveMessages(_ messages: [ConversationMessage]) throws {
+        savedMessages.append(messages)
     }
 }

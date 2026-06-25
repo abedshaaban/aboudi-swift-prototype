@@ -13,4 +13,5 @@ protocol SpeechTranscribing: AnyObject {
     func startTranscribing() async throws
         -> AsyncThrowingStream<TranscriptionEvent, Error>
     func stopTranscribing() async
+    func cancelTranscribing()
 }

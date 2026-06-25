@@ -103,8 +103,8 @@ struct AboudiPanelView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if let transcriptionError = assistantViewModel.transcriptionError {
-                errorBanner(transcriptionError)
+            if let displayedError {
+                errorBanner(displayedError)
                     .padding(.horizontal, 14)
                     .padding(.bottom, 10)
             }
@@ -387,6 +387,11 @@ struct AboudiPanelView: View {
         return assistantViewModel.isTranscribing
             ? "Stop Transcribing"
             : "Start Transcribing"
+    }
+
+    private var displayedError: String? {
+        assistantViewModel.transcriptionError
+            ?? assistantViewModel.persistenceError
     }
 
     private var phaseLabel: String {

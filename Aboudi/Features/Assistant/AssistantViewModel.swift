@@ -9,16 +9,27 @@ final class AssistantViewModel: ObservableObject {
     @Published private(set) var messages: [ConversationMessage] = []
     @Published private(set) var liveTranscript = ""
     @Published private(set) var transcriptionError: String?
+    @Published private(set) var persistenceError: String?
     @Published private(set) var isConnecting = false
     @Published private(set) var isStoppingTranscription = false
 
     private let transcriber: SpeechTranscribing
+    private let conversationStore: ConversationStoring
     private var transcriptionTask: Task<Void, Never>?
 
     init(
-        transcriber: SpeechTranscribing = LocalGatewaySpeechTranscriber()
+        transcriber: SpeechTranscribing,
+        conversationStore: ConversationStoring
     ) {
         self.transcriber = transcriber
+        self.conversationStore = conversationStore
+
+        do {
+            messages = try conversationStore.loadMessages()
+            latestRequest = messages.last?.text
+        } catch {
+            persistenceError = "Saved transcripts could not be loaded: \(error.localizedDescription)"
+        }
     }
 
     var canSubmitDraft: Bool {
@@ -39,6 +50,7 @@ final class AssistantViewModel: ObservableObject {
         messages.append(
             ConversationMessage(text: request, source: .typed)
         )
+        persistMessages()
         draft = ""
     }
 
@@ -92,6 +104,16 @@ final class AssistantViewModel: ObservableObject {
         }
     }
 
+    func shutdown() {
+        transcriptionTask?.cancel()
+        transcriptionTask = nil
+        transcriber.cancelTranscribing()
+        isConnecting = false
+        isStoppingTranscription = false
+        liveTranscript = ""
+        phase = .ready
+    }
+
     private func handle(_ event: TranscriptionEvent) {
         switch event {
         case .ready:
@@ -131,6 +153,7 @@ final class AssistantViewModel: ObservableObject {
             ConversationMessage(text: transcript, source: .microphone)
         )
         latestRequest = transcript
+        persistMessages()
     }
 
     private func finishTranscriptionSession() {
@@ -139,5 +162,14 @@ final class AssistantViewModel: ObservableObject {
         isStoppingTranscription = false
         liveTranscript = ""
         phase = .ready
+    }
+
+    private func persistMessages() {
+        do {
+            try conversationStore.saveMessages(messages)
+            persistenceError = nil
+        } catch {
+            persistenceError = "Transcripts could not be saved: \(error.localizedDescription)"
+        }
     }
 }

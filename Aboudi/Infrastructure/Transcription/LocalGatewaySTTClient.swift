@@ -1,40 +1,39 @@
-import AVFoundation
 import Foundation
 
 @MainActor
-final class LocalGatewaySpeechTranscriber: SpeechTranscribing {
+final class LocalGatewaySTTClient: GatewaySTTStreaming {
     private let endpoint: URL
-    private let microphone = MicrophonePCMStream()
+    private let session: URLSession
 
     private var webSocket: URLSessionWebSocketTask?
-    private var streamContinuation:
+    private var eventContinuation:
         AsyncThrowingStream<TranscriptionEvent, Error>.Continuation?
-    private var senderTask: Task<Void, Never>?
     private var receiverTask: Task<Void, Never>?
-    private var isStopping = false
+    private var isFinishing = false
 
     init(
-        endpoint: URL = URL(string: "ws://127.0.0.1:47829/ws/stt")!
+        endpoint: URL = URL(string: "ws://127.0.0.1:47829/ws/stt")!,
+        session: URLSession = .shared
     ) {
         self.endpoint = endpoint
+        self.session = session
     }
 
-    func startTranscribing() async throws
-        -> AsyncThrowingStream<TranscriptionEvent, Error> {
+    func connect(
+        sampleRate: Int
+    ) async throws -> AsyncThrowingStream<TranscriptionEvent, Error> {
         guard webSocket == nil else {
             throw LocalGatewayError.sessionAlreadyActive
         }
 
-        try await requestMicrophoneAccess()
-
         let eventStream = AsyncThrowingStream<TranscriptionEvent, Error> {
             continuation in
-            self.streamContinuation = continuation
+            self.eventContinuation = continuation
         }
 
-        let webSocket = URLSession.shared.webSocketTask(with: endpoint)
+        let webSocket = session.webSocketTask(with: endpoint)
         self.webSocket = webSocket
-        isStopping = false
+        isFinishing = false
         webSocket.resume()
 
         do {
@@ -43,7 +42,7 @@ final class LocalGatewaySpeechTranscriber: SpeechTranscribing {
                     "type": "start",
                     "request_id": UUID().uuidString,
                     "format": "pcm_s16le",
-                    "sample_rate": Int(MicrophonePCMStream.sampleRate),
+                    "sample_rate": sampleRate,
                     "channels": 1,
                     "realtime": true,
                     "partial_interval_ms": 900,
@@ -61,65 +60,35 @@ final class LocalGatewaySpeechTranscriber: SpeechTranscribing {
                 throw LocalGatewayError.invalidHandshake
             }
 
-            let audioStream = try microphone.start()
-            streamContinuation?.yield(.ready)
-
-            senderTask = Task { [weak self] in
-                for await audioData in audioStream {
-                    guard let self, !Task.isCancelled else {
-                        return
-                    }
-
-                    do {
-                        try await self.sendAudio(audioData)
-                    } catch {
-                        self.finish(with: error)
-                        return
-                    }
-                }
-            }
-
+            eventContinuation?.yield(.ready)
             receiverTask = Task { [weak self] in
                 await self?.receiveEvents()
             }
-
             return eventStream
         } catch {
-            finish(with: mappedConnectionError(error))
-            throw mappedConnectionError(error)
+            let mappedError = mapConnectionError(error)
+            complete(with: mappedError)
+            throw mappedError
         }
     }
 
-    func stopTranscribing() async {
-        guard webSocket != nil, !isStopping else {
-            return
+    func sendAudio(_ data: Data) async throws {
+        guard let webSocket else {
+            throw LocalGatewayError.notConnected
         }
-
-        isStopping = true
-        microphone.stop()
-        await senderTask?.value
-        senderTask = nil
-
-        do {
-            try await sendControlMessage(["type": "end"])
-        } catch {
-            finish(with: error)
-        }
+        try await webSocket.send(.data(data))
     }
 
-    private func requestMicrophoneAccess() async throws {
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized:
+    func finishAudio() async throws {
+        guard webSocket != nil else {
             return
-        case .notDetermined:
-            guard await AVCaptureDevice.requestAccess(for: .audio) else {
-                throw LocalGatewayError.microphonePermissionDenied
-            }
-        case .denied, .restricted:
-            throw LocalGatewayError.microphonePermissionDenied
-        @unknown default:
-            throw LocalGatewayError.microphonePermissionDenied
         }
+        isFinishing = true
+        try await sendControlMessage(["type": "end"])
+    }
+
+    func cancel() {
+        complete(with: CancellationError())
     }
 
     private func sendControlMessage(_ payload: [String: Any]) async throws {
@@ -134,13 +103,6 @@ final class LocalGatewaySpeechTranscriber: SpeechTranscribing {
         try await webSocket.send(.string(text))
     }
 
-    private func sendAudio(_ data: Data) async throws {
-        guard let webSocket else {
-            throw LocalGatewayError.notConnected
-        }
-        try await webSocket.send(.data(data))
-    }
-
     private func receiveEvents() async {
         guard let webSocket else {
             return
@@ -152,41 +114,44 @@ final class LocalGatewaySpeechTranscriber: SpeechTranscribing {
                 let event = try GatewayTranscriptionEventDecoder.decode(
                     message
                 )
-                streamContinuation?.yield(event)
+                eventContinuation?.yield(event)
 
-                if case .final = event, isStopping {
-                    finish()
+                if case .final = event, isFinishing {
+                    complete()
                     return
                 }
             }
         } catch {
-            if self.webSocket != nil {
-                finish(with: mappedConnectionError(error))
+            guard self.webSocket != nil else {
+                return
             }
+            complete(with: mapConnectionError(error))
         }
     }
 
-    private func finish(with error: Error? = nil) {
-        microphone.stop()
-        senderTask?.cancel()
-        senderTask = nil
+    private func complete(with error: Error? = nil) {
         receiverTask?.cancel()
         receiverTask = nil
+
+        let webSocket = self.webSocket
+        self.webSocket = nil
         webSocket?.cancel(with: .normalClosure, reason: nil)
-        webSocket = nil
-        isStopping = false
+        isFinishing = false
 
         if let error {
-            streamContinuation?.finish(throwing: error)
+            eventContinuation?.finish(throwing: error)
         } else {
-            streamContinuation?.finish()
+            eventContinuation?.finish()
         }
-        streamContinuation = nil
+        eventContinuation = nil
     }
 
-    private func mappedConnectionError(_ error: Error) -> Error {
+    private func mapConnectionError(_ error: Error) -> Error {
         if let gatewayError = error as? LocalGatewayError {
             return gatewayError
+        }
+        if error is CancellationError {
+            return error
         }
 
         let networkError = error as NSError
@@ -232,7 +197,8 @@ nonisolated enum GatewayTranscriptionEventDecoder {
             return .final(text: envelope.text ?? "")
         case "error":
             throw LocalGatewayError.server(
-                envelope.message ?? "The transcription gateway returned an error."
+                envelope.message
+                    ?? "The transcription gateway returned an error."
             )
         case "aborted":
             throw CancellationError()
@@ -260,7 +226,6 @@ private nonisolated struct GatewayTranscriptionEnvelope: Decodable {
 
 nonisolated enum LocalGatewayError: LocalizedError, Equatable {
     case gatewayUnavailable
-    case microphonePermissionDenied
     case sessionAlreadyActive
     case notConnected
     case invalidHandshake
@@ -272,8 +237,6 @@ nonisolated enum LocalGatewayError: LocalizedError, Equatable {
         switch self {
         case .gatewayUnavailable:
             return "The local transcription server is not running at 127.0.0.1:47829."
-        case .microphonePermissionDenied:
-            return "Microphone access is required. Enable Aboudi in System Settings → Privacy & Security → Microphone."
         case .sessionAlreadyActive:
             return "A transcription session is already active."
         case .notConnected:

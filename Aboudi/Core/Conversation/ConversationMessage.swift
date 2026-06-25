@@ -1,7 +1,7 @@
 import Foundation
 
-nonisolated struct ConversationMessage: Identifiable, Equatable {
-    enum Source: Equatable {
+nonisolated struct ConversationMessage: Codable, Identifiable, Equatable {
+    enum Source: String, Codable, Equatable {
         case typed
         case microphone
     }
