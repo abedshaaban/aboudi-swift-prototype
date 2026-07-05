@@ -7,13 +7,16 @@ final class AboudiAppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarPanelController: MenuBarPanelController?
 
     override init() {
+        let conversationStore = JSONConversationStore()
+        try? conversationStore.clearMessages()
+
         let transcriber = TranscriptionSessionCoordinator(
             audioSource: MicrophonePCMStream(),
             gatewayClient: LocalGatewaySTTClient()
         )
         assistantViewModel = AssistantViewModel(
             transcriber: transcriber,
-            conversationStore: JSONConversationStore()
+            conversationStore: conversationStore
         )
         super.init()
     }
@@ -41,7 +44,7 @@ final class AboudiAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         DistributedNotificationCenter.default().removeObserver(self)
-        assistantViewModel.shutdown()
+        assistantViewModel.shutdown(removingConversationHistory: true)
     }
 
     @objc
@@ -52,7 +55,7 @@ final class AboudiAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func quitApplication() {
-        assistantViewModel.shutdown()
+        assistantViewModel.shutdown(removingConversationHistory: true)
         NSApplication.shared.terminate(nil)
     }
 }

@@ -45,6 +45,14 @@ final class JSONConversationStore: ConversationStoring {
         try data.write(to: fileURL, options: .atomic)
     }
 
+    func clearMessages() throws {
+        guard fileManager.fileExists(atPath: fileURL.path) else {
+            return
+        }
+
+        try fileManager.removeItem(at: fileURL)
+    }
+
     private static func defaultFileURL(
         fileManager: FileManager
     ) -> URL {

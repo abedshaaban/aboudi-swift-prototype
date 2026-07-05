@@ -4,6 +4,7 @@ import SwiftUI
 struct AboudiPanelView: View {
     @ObservedObject var assistantViewModel: AssistantViewModel
     let closePanel: () -> Void
+    @State private var isShowingSettings = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -12,11 +13,19 @@ struct AboudiPanelView: View {
             Divider()
                 .overlay(AboudiTheme.ColorToken.border)
 
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if assistantViewModel.isIdentityConfigured {
+                if isShowingSettings {
+                    identitySettings
+                } else {
+                    content
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            transcriptionControl
-            composer
+                    transcriptionControl
+                    composer
+                }
+            } else {
+                identitySetup
+            }
         }
         .frame(width: 400, height: 560)
         .background(
@@ -39,6 +48,7 @@ struct AboudiPanelView: View {
                 style: .continuous
             )
         )
+        .preferredColorScheme(assistantViewModel.appearanceMode.colorScheme)
     }
 
     private var header: some View {
@@ -54,7 +64,7 @@ struct AboudiPanelView: View {
             .frame(width: 30, height: 30)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("Aboudi")
+                Text(assistantViewModel.assistantDisplayName)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(AboudiTheme.ColorToken.primaryText)
 
@@ -71,6 +81,63 @@ struct AboudiPanelView: View {
 
             Spacer()
 
+            if assistantViewModel.isIdentityConfigured {
+                Button {
+                    assistantViewModel.resetIdentityDrafts()
+                    isShowingSettings.toggle()
+                } label: {
+                    Image(
+                        systemName: isShowingSettings
+                            ? "bubble.left.and.bubble.right.fill"
+                            : "gearshape.fill"
+                    )
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(AboudiTheme.ColorToken.secondaryText)
+                    .frame(width: 28, height: 28)
+                    .background(
+                        Circle()
+                            .fill(AboudiTheme.ColorToken.controlMutedBackground)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(assistantViewModel.isTranscribing)
+                .help(
+                    isShowingSettings
+                        ? "Back to chat"
+                        : "Open identity settings"
+                )
+
+                Button(action: assistantViewModel.clearConversation) {
+                    Image(systemName: "trash.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(AboudiTheme.ColorToken.secondaryText)
+                        .frame(width: 28, height: 28)
+                        .background(
+                            Circle()
+                                .fill(AboudiTheme.ColorToken.controlMutedBackground)
+                        )
+                }
+                .buttonStyle(.plain)
+                .disabled(
+                    assistantViewModel.isTranscribing
+                        || !assistantViewModel.canClearConversation
+                )
+                .help("Clear chat")
+            }
+
+            Button(action: assistantViewModel.toggleAppearanceMode) {
+                Image(systemName: assistantViewModel.appearanceMode.toggleIconName)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(AboudiTheme.ColorToken.secondaryText)
+                    .frame(width: 28, height: 28)
+                    .background(
+                        Circle()
+                            .fill(AboudiTheme.ColorToken.controlMutedBackground)
+                    )
+            }
+            .buttonStyle(.plain)
+            .help(assistantViewModel.appearanceMode.toggleHelpText)
+
             Button(action: closePanel) {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .semibold))
@@ -78,7 +145,7 @@ struct AboudiPanelView: View {
                     .frame(width: 28, height: 28)
                     .background(
                         Circle()
-                            .fill(Color.white.opacity(0.055))
+                            .fill(AboudiTheme.ColorToken.controlMutedBackground)
                     )
             }
             .buttonStyle(.plain)
@@ -91,6 +158,219 @@ struct AboudiPanelView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
+    }
+
+    private var identitySetup: some View {
+        VStack(spacing: 18) {
+            Spacer()
+
+            ZStack {
+                Circle()
+                    .fill(AboudiTheme.ColorToken.accent.opacity(0.12))
+                    .frame(width: 82, height: 82)
+
+                Image(systemName: "person.text.rectangle.fill")
+                    .font(.system(size: 25, weight: .medium))
+                    .foregroundStyle(AboudiTheme.ColorToken.accent)
+            }
+
+            VStack(spacing: 7) {
+                Text("Set up identity")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(AboudiTheme.ColorToken.primaryText)
+
+                Text("Add your name and what to call the AI.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(AboudiTheme.ColorToken.secondaryText)
+            }
+
+            VStack(spacing: 10) {
+                identitySetupField(
+                    iconName: "person.fill",
+                    placeholder: "Your name",
+                    text: $assistantViewModel.identityUserNameDraft
+                )
+
+                identitySetupField(
+                    iconName: "person.wave.2.fill",
+                    placeholder: "AI name",
+                    text: $assistantViewModel.identityWakeNameDraft
+                )
+            }
+            .frame(maxWidth: 300)
+
+            Button(action: assistantViewModel.commitIdentity) {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .bold))
+
+                    Text("Continue")
+                        .font(.system(size: 12.5, weight: .semibold))
+                }
+                .foregroundStyle(
+                    assistantViewModel.canCompleteIdentity
+                        ? Color.white
+                        : AboudiTheme.ColorToken.secondaryText
+                )
+                .frame(maxWidth: 300)
+                .frame(height: 38)
+                .background(
+                    RoundedRectangle(
+                        cornerRadius: AboudiTheme.Radius.control,
+                        style: .continuous
+                    )
+                    .fill(
+                        assistantViewModel.canCompleteIdentity
+                            ? AboudiTheme.ColorToken.accent
+                            : AboudiTheme.ColorToken.controlMutedBackground
+                    )
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(!assistantViewModel.canCompleteIdentity)
+
+            Spacer()
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var identitySettings: some View {
+        VStack(spacing: 18) {
+            VStack(spacing: 7) {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(AboudiTheme.ColorToken.accent)
+                    .frame(width: 54, height: 54)
+                    .background(
+                        Circle()
+                            .fill(AboudiTheme.ColorToken.accent.opacity(0.12))
+                    )
+
+                Text("Identity settings")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(AboudiTheme.ColorToken.primaryText)
+            }
+
+            VStack(spacing: 10) {
+                identitySetupField(
+                    iconName: "person.fill",
+                    placeholder: "Your name",
+                    text: $assistantViewModel.identityUserNameDraft
+                )
+
+                identitySetupField(
+                    iconName: "person.wave.2.fill",
+                    placeholder: "AI name",
+                    text: $assistantViewModel.identityWakeNameDraft
+                )
+            }
+            .frame(maxWidth: 300)
+
+            Spacer()
+
+            HStack(spacing: 10) {
+                Button {
+                    assistantViewModel.resetIdentityDrafts()
+                    isShowingSettings = false
+                } label: {
+                    Text("Cancel")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(AboudiTheme.ColorToken.primaryText)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 38)
+                        .background(
+                            RoundedRectangle(
+                                cornerRadius: AboudiTheme.Radius.control,
+                                style: .continuous
+                            )
+                            .fill(AboudiTheme.ColorToken.controlMutedBackground)
+                        )
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    assistantViewModel.commitIdentity()
+                    if assistantViewModel.isIdentityConfigured {
+                        isShowingSettings = false
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 11, weight: .bold))
+
+                        Text("Save")
+                            .font(.system(size: 12.5, weight: .semibold))
+                    }
+                    .foregroundStyle(
+                        assistantViewModel.canCompleteIdentity
+                            ? Color.white
+                            : AboudiTheme.ColorToken.secondaryText
+                    )
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 38)
+                    .background(
+                        RoundedRectangle(
+                            cornerRadius: AboudiTheme.Radius.control,
+                            style: .continuous
+                        )
+                        .fill(
+                            assistantViewModel.canCompleteIdentity
+                                ? AboudiTheme.ColorToken.accent
+                                : AboudiTheme.ColorToken.controlMutedBackground
+                        )
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(!assistantViewModel.canCompleteIdentity)
+            }
+            .frame(maxWidth: 300)
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 44)
+        .padding(.bottom, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func identitySetupField(
+        iconName: String,
+        placeholder: String,
+        text: Binding<String>
+    ) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: iconName)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(AboudiTheme.ColorToken.accent)
+                .frame(width: 18)
+
+            TextField(
+                "",
+                text: text,
+                prompt: Text(placeholder)
+                    .foregroundStyle(AboudiTheme.ColorToken.tertiaryText)
+            )
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .foregroundStyle(AboudiTheme.ColorToken.primaryText)
+                .onSubmit(assistantViewModel.commitIdentity)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 38)
+        .background(
+            RoundedRectangle(
+                cornerRadius: AboudiTheme.Radius.control,
+                style: .continuous
+            )
+            .fill(AboudiTheme.ColorToken.elevatedBackground)
+            .overlay(
+                RoundedRectangle(
+                    cornerRadius: AboudiTheme.Radius.control,
+                    style: .continuous
+                )
+                .stroke(AboudiTheme.ColorToken.border, lineWidth: 1)
+            )
+        )
     }
 
     private var content: some View {
@@ -186,14 +466,12 @@ struct AboudiPanelView: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 5) {
                 Image(
-                    systemName: message.source == .microphone
-                        ? "mic.fill"
-                        : "keyboard"
+                    systemName: messageIconName(message)
                 )
-                Text(message.source == .microphone ? "Transcribed" : "Typed")
+                Text(messageLabel(message))
             }
             .font(.system(size: 9.5, weight: .semibold))
-            .foregroundStyle(Color.white.opacity(0.52))
+            .foregroundStyle(AboudiTheme.ColorToken.secondaryText)
 
             Text(message.text)
                 .font(.system(size: 13))
@@ -217,6 +495,40 @@ struct AboudiPanelView: View {
         )
     }
 
+    private func messageIconName(_ message: ConversationMessage) -> String {
+        guard message.source == .microphone else {
+            return "keyboard"
+        }
+
+        switch message.activationReason {
+        case .wakeName:
+            return "person.wave.2.fill"
+        case .actionableCommand:
+            return "bolt.fill"
+        case .continuation:
+            return "arrow.turn.down.right"
+        case .some(.none), nil:
+            return "mic.fill"
+        }
+    }
+
+    private func messageLabel(_ message: ConversationMessage) -> String {
+        guard message.source == .microphone else {
+            return "Typed"
+        }
+
+        switch message.activationReason {
+        case .wakeName:
+            return "Wake name"
+        case .actionableCommand:
+            return "Action command"
+        case .continuation:
+            return "Follow-up"
+        case .some(.none), nil:
+            return "Transcribed"
+        }
+    }
+
     private var liveTranscriptBubble: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
@@ -227,7 +539,7 @@ struct AboudiPanelView: View {
                 Text("Listening")
             }
             .font(.system(size: 9.5, weight: .semibold))
-            .foregroundStyle(Color.white.opacity(0.58))
+            .foregroundStyle(AboudiTheme.ColorToken.secondaryText)
 
             Text(assistantViewModel.liveTranscript)
                 .font(.system(size: 13))
@@ -239,10 +551,10 @@ struct AboudiPanelView: View {
         .frame(maxWidth: 318, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.white.opacity(0.055))
+                .fill(AboudiTheme.ColorToken.controlMutedBackground)
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                        .stroke(AboudiTheme.ColorToken.border, lineWidth: 1)
                 )
         )
     }
@@ -284,7 +596,8 @@ struct AboudiPanelView: View {
         }
         .buttonStyle(.plain)
         .disabled(
-            assistantViewModel.isConnecting
+            !assistantViewModel.isIdentityConfigured
+                || assistantViewModel.isConnecting
                 || assistantViewModel.isStoppingTranscription
         )
         .padding(.horizontal, 14)
@@ -294,13 +607,16 @@ struct AboudiPanelView: View {
     private var composer: some View {
         HStack(spacing: 10) {
             TextField(
-                "Type a note or message",
-                text: $assistantViewModel.draft
+                "",
+                text: $assistantViewModel.draft,
+                prompt: Text("Type a note or message")
+                    .foregroundStyle(AboudiTheme.ColorToken.tertiaryText)
             )
             .textFieldStyle(.plain)
             .font(.system(size: 13))
             .foregroundStyle(AboudiTheme.ColorToken.primaryText)
             .onSubmit(assistantViewModel.submitDraft)
+            .disabled(!assistantViewModel.isIdentityConfigured)
 
             Button(action: assistantViewModel.submitDraft) {
                 Image(systemName: "arrow.up")
@@ -316,7 +632,7 @@ struct AboudiPanelView: View {
                             .fill(
                                 assistantViewModel.canSubmitDraft
                                     ? AboudiTheme.ColorToken.accent
-                                    : Color.white.opacity(0.06)
+                                    : AboudiTheme.ColorToken.controlMutedBackground
                             )
                     )
             }
@@ -384,6 +700,9 @@ struct AboudiPanelView: View {
         if assistantViewModel.isStoppingTranscription {
             return "Finishing transcription…"
         }
+        if !assistantViewModel.isIdentityConfigured {
+            return "Finish setup to start"
+        }
         return assistantViewModel.isTranscribing
             ? "Stop Transcribing"
             : "Start Transcribing"
@@ -392,6 +711,7 @@ struct AboudiPanelView: View {
     private var displayedError: String? {
         assistantViewModel.transcriptionError
             ?? assistantViewModel.persistenceError
+            ?? assistantViewModel.agentError
     }
 
     private var phaseLabel: String {
